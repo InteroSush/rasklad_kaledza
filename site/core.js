@@ -55,11 +55,11 @@
     }
     const subj = id => D.SUBJECTS[id] || null;
     const classEntries = r => arr(r.s).map((s, i) => ({
-      subject: subj(s), upk: subj(s) === "УПК", exam: isExam(subj(s)),
+      subject: subj(s), sid: String(s), upk: subj(s) === "УПК", exam: isExam(subj(s)),
       teacher: r.t ? clean(D.TEACHERS[arr(r.t)[i]]) : "", room: r.r ? clean(D.ROOMS[arr(r.r)[i]]) : "",
       group: r.g && arr(r.g)[i] != null && D.CLASSGROUPS[arr(r.g)[i]] || "" }));
     const teacherEntries = r => r.s === "M" ? [{ method: true }] : [{
-      subject: subj(r.s), exam: isExam(subj(r.s)), classes: arr(r.c).map(c => D.CLASSES[c]).join(", "),
+      subject: subj(r.s), sid: String(r.s), exam: isExam(subj(r.s)), classes: arr(r.c).map(c => D.CLASSES[c]).join(", "),
       room: r.r ? clean(D.ROOMS[arr(r.r)[0]]) : "", group: arr(r.g).filter(g => g !== "-1" && g !== -1).map(g => D.CLASSGROUPS[g]).join(", ") }];
 
     function lesson(kind, id, info, n) {
@@ -158,8 +158,30 @@
       }
       return out;
     }
+    // Final (post-exchange) lessons of one group/teacher between two dates, grouped by subject; cancelled lessons are skipped.
+    function history(kind, id, from, to) {
+      const out = new Map();
+      for (let d = from; d <= to; d = addDays(d, 1)) {
+        const info = dayInfo(d);
+        if (info.vacation || info.off || !info.period) continue;
+        for (const L of day(kind, id, d).lessons) {
+          if (L.info || L.empty || L.cancelled) continue;
+          for (const e of L.entries) {
+            if (e.method || !e.subject) continue;
+            const g = out.get(e.sid) || { sid: e.sid, name: e.subject, rows: [], map: new Map() };
+            out.set(e.sid, g);
+            const key = +d * 100 + L.n;
+            let row = g.map.get(key);
+            if (!row) { row = { date: d, n: L.n, start: L.start, end: L.end, items: [] }; g.map.set(key, row); g.rows.push(row); }
+            row.items.push({ teacher: e.teacher, room: e.room, group: e.group, classes: e.classes });
+          }
+        }
+      }
+      for (const g of out.values()) delete g.map;
+      return out;
+    }
     return {
-      day, hasExchange, roomDay, rooms, freeDay,
+      day, hasExchange, roomDay, rooms, freeDay, history,
       exists: (kind, id) => kind === "c" ? !!D.CLASSES[id] : kind === "t" ? !!D.TEACHERS[id] : rooms.includes(id),
       classes: Object.entries(D.CLASSES).map(([id, name]) => ({ id, name, course: (D.CLASS_COURSES || {})[id] || "" })).sort(nat),
       teachers: Object.entries(D.TEACHERS).map(([id, n]) => ({ id, name: clean(n) })).sort(nat),

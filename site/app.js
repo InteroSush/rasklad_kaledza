@@ -25,7 +25,7 @@
       if (text + btext + rtext === raw) return false;
       let bells = {}; try { bells = JSON.parse(btext); } catch {}
       try { roomCfg = JSON.parse(rtext); } catch { roomCfg = {}; }
-      D = JSON.parse(text); raw = text + btext + rtext; S = C.create(D, bells); return true;
+      histCache = new Map(); D = JSON.parse(text); raw = text + btext + rtext; S = C.create(D, bells); return true;
     } catch (e) {
       if (!D) app.innerHTML = `<p class="msg">Не атрымалася загрузіць расклад.<br><br><button class="chip" data-a="retry">Паўтарыць</button></p>`;
       return false;
@@ -185,7 +185,8 @@
     menu.innerHTML = `<div class="ov" data-m="close"><div class="sheet" role="dialog" aria-label="Інструменты">
       <div class="sh-h"><h2>Інструменты</h2><button class="ico" data-m="close" aria-label="Закрыць">✕</button></div>
       <button class="tool" data-m="go" data-h="#/f/list">Вольныя - спіс <span>›</span></button>
-      <button class="tool" data-m="go" data-h="#/f/search">Вольныя - пошук <span>›</span></button></div></div>`;
+      <button class="tool" data-m="go" data-h="#/f/search">Вольныя - пошук <span>›</span></button>
+      <button class="tool" data-m="go" data-h="#/h">Гісторыя ўрокаў <span>›</span></button></div></div>`;
   };
   const closeMenu = () => { menu.innerHTML = ""; };
   menu.addEventListener("click", e => {
@@ -247,17 +248,99 @@
       <div class="ftab">${head}${body}</div></div>`);
   }
 
+  /* ---------- lesson history ---------- */
+  const hs = { tab: store.get("htab", "c"), q: "", copied: null };
+  let histCache = new Map();
+  const histFrom = () => { const t = today(); return C.civil(t.getUTCMonth() >= 8 ? t.getUTCFullYear() : t.getUTCFullYear() - 1, 9, 1); };
+  function histData(kind, id) {
+    const key = kind + ":" + id + ":" + C.fmt(today());
+    if (!histCache.has(key)) histCache.set(key, S.history(kind, id, histFrom(), today()));
+    return histCache.get(key);
+  }
+  const ddmm = d => C.fmt(d).slice(0, 5);
+  function weekLabel(mon) {
+    const end = C.addDays(mon, D.WEEKDAYNUM - 1);
+    return mon.getUTCMonth() === end.getUTCMonth() ? `${mon.getUTCDate()}–${end.getUTCDate()} ${MON[end.getUTCMonth()]}`
+      : `${mon.getUTCDate()} ${MON[mon.getUTCMonth()]} – ${end.getUTCDate()} ${MON[end.getUTCMonth()]}`;
+  }
+  const histTab = k => `<div class="seg" role="tablist"><button role="tab" aria-selected="${hs.tab === "c"}" data-a="htab" data-t="c">Група</button><button role="tab" aria-selected="${hs.tab === "t"}" data-a="htab" data-t="t">Настаўнік</button></div>`;
+  function histListHtml() {
+    const q = hs.q.trim().toLowerCase();
+    if (hs.tab === "t") {
+      const items = S.teachers.filter(t => t.name.toLowerCase().includes(q));
+      return items.length ? `<ul class="tlist">${items.map(t => `<li><button data-a="hopen" data-k="t" data-id="${t.id}">${esc(t.name)}</button></li>`).join("")}</ul>` : `<p class="empty">Нікога не знойдзена</p>`;
+    }
+    const items = S.classes.filter(c => c.name.toLowerCase().includes(q));
+    if (!items.length) return `<p class="empty">Групу не знойдзена</p>`;
+    return [...new Set(items.map(c => c.course))].sort().map(cr => `<div class="sec"><h2>${cr ? cr + " курс" : "Іншыя"}</h2><div class="chips">${items.filter(c => c.course === cr).map(c => `<button class="chip" data-a="hopen" data-k="c" data-id="${c.id}">${esc(c.name)}</button>`).join("")}</div></div>`).join("");
+  }
+  const bar = (title, sub) => `<header class="bar"><button class="ico" data-a="back" aria-label="Назад">‹</button><div class="ttl"><h1>${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ""}</div></header>`;
+  function histModel(kind, id, sid) {
+    const g = histData(kind, id).get(sid); if (!g) return null;
+    const asc = store.get("hrev", false);        // default: newest first
+    const rows = g.rows.slice().sort((x, y) => (+x.date - +y.date) || (x.n - y.n));
+    if (!asc) rows.reverse();
+    return { title: (kind === "c" ? "Група " : "") + S.name(kind, id), subject: g.name, rows, asc };
+  }
+  function histLine(kind, row) {
+    const multi = row.items.length > 1;
+    return row.items.map(i => kind === "c" ? [multi ? i.group : "", i.teacher, i.room && "каб. " + i.room] : [i.classes, i.group, i.room && "каб. " + i.room]);
+  }
+  function histText(kind, id, sid) {
+    const m = histModel(kind, id, sid); if (!m) return "";
+    const head = `${m.title} · ${m.subject} (па раскладзе, з 1 верасня)`;
+    return [head, ...m.rows.map(r => `${ddmm(r.date)} ${DS[C.dow(r.date) - 1]}, ${r.n} урок — ` + histLine(kind, r).map(p => p.filter(Boolean).join(", ")).join("; "))].join("\n");
+  }
+  function histPage(kind, id, sid) {
+    if (!kind) {
+      app.innerHTML = bar("Гісторыя ўрокаў") + histTab() + `<input class="search hsearch" type="search" placeholder="${hs.tab === "c" ? "Знайсці групу" : "Знайсці настаўніка"}" value="${esc(hs.q)}" autocomplete="off"><div id="list">${histListHtml()}</div>`;
+      return;
+    }
+    if (!S.exists(kind, id)) { location.hash = "#/h"; return; }
+    if (!sid) {
+      const subs = [...histData(kind, id).values()].sort((x, y) => x.name.localeCompare(y.name, "ru"));
+      app.innerHTML = bar((kind === "c" ? "Група " : "") + S.name(kind, id), "Абярыце прадмет") +
+        (subs.length ? `<ul class="tlist">${subs.map(g => `<li><button data-a="hsub" data-s="${esc(g.sid)}">${esc(g.name)}</button></li>`).join("")}</ul>` : `<p class="empty">Уроков па раскладзе з 1 верасня не знойдзена</p>`);
+      return;
+    }
+    const m = histModel(kind, id, sid);
+    if (!m) { location.hash = `#/h/${kind}/${id}`; return; }
+    let html = "", wk = null;
+    for (const r of m.rows) {
+      const mon = +C.mondayOf(r.date);
+      if (mon !== wk) { if (wk !== null) html += "</ol>"; wk = mon; html += `<h3 class="wk">${weekLabel(C.mondayOf(r.date))}</h3><ol class="les-list">`; }
+      const lines = histLine(kind, r).map(p => {
+        const [g, who, room] = kind === "c" ? [p[0], p[1], p[2]] : [p[1], p[0], p[2]];
+        const roomName = room ? room.slice(5) : "";
+        return `<div>${g ? `<span class="mu">${esc(g)} · </span>` : ""}<b>${esc(who)}</b>${roomName ? ` <span class="mu">· ${roomLink(roomName)}</span>` : ""}</div>`;
+      }).join("");
+      html += `<li class="les"><div class="hl"><b>${ddmm(r.date)}</b><span>${DS[C.dow(r.date) - 1]} · ${r.n} урок</span></div><div class="w hr">${lines}</div></li>`;
+    }
+    if (wk !== null) html += "</ol>";
+    app.innerHTML = bar(m.title, m.subject) + `<div class="hacts"><button class="${m.asc ? "on" : ""}" data-a="hrev" aria-pressed="${m.asc}">Пераварот</button><button data-a="hcopy">${hs.copied === "ok" ? "Скапіявана ✓" : hs.copied === "fail" ? "Не атрымалася" : "Скапіяваць"}</button></div>
+      <p class="hnote">${m.asc ? "Спачатку старыя" : "Спачатку новыя"} · па раскладзе, з 1 верасня па сёння</p>` + (html || `<p class="empty">Урокаў не знойдзена</p>`);
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch {
+      const ta = document.createElement("textarea"); ta.value = t; ta.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); return ok;
+    }
+  }
+
   /* ---------- routing & events ---------- */
   function render() {
     if (!D) return;
     const m = location.hash.match(/^#\/([ctr])\/(.+)$/);
     const f = location.hash.match(/^#\/f\/(list|search)$/);
+    const h = location.hash.match(/^#\/h(?:\/([ct])\/(\w+)(?:\/(\w+))?)?$/);
     if (m) entity(m[1], decodeURIComponent(m[2]));
-    else if (f) freePage(f[1]); else { st.date = null; home(); }
-    if (!m && !f) window.scrollTo(0, 0);
+    else if (f) freePage(f[1]);
+    else if (h) histPage(h[1], h[2], h[3]); else { st.date = null; home(); }
+    if (!m && !f && !h) window.scrollTo(0, 0);
   }
   addEventListener("hashchange", render);
   app.addEventListener("input", e => {
+    if (e.target.classList.contains("hsearch")) { hs.q = e.target.value; document.getElementById("list").innerHTML = histListHtml(); return; }
     if (!e.target.classList.contains("search")) return;
     st.q = e.target.value; document.getElementById("list").innerHTML = listHtml();
   });
@@ -270,6 +353,14 @@
     else if (a === "fcls") { fs.cls = !fs.cls; render(); }
     else if (a === "fnums") { store.set("nums", !store.get("nums", false)); render(); }
     else if (a === "freset") { fs.sel.clear(); fs.cls = false; render(); }
+    else if (a === "htab") { hs.tab = b.dataset.t; hs.q = ""; store.set("htab", hs.tab); render(); }
+    else if (a === "hopen") { location.hash = `#/h/${b.dataset.k}/${b.dataset.id}`; window.scrollTo(0, 0); }
+    else if (a === "hsub") { location.hash = `${location.hash}/${b.dataset.s}`; window.scrollTo(0, 0); }
+    else if (a === "hrev") { store.set("hrev", !store.get("hrev", false)); render(); }
+    else if (a === "hcopy") {
+      const h = location.hash.match(/^#\/h\/([ct])\/(\w+)\/(\w+)$/);
+      if (h) copyText(histText(h[1], h[2], h[3])).then(ok => { hs.copied = ok ? "ok" : "fail"; render(); setTimeout(() => { hs.copied = null; render(); }, 1600); });
+    }
     else if (a === "menu") openMenu();
     else if (a === "tools") openTools();
     else if (a === "open") { st.date = null; location.hash = `#/${b.dataset.k}/${encodeURIComponent(b.dataset.id)}`; }

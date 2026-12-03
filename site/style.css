@@ -80,3 +80,7 @@ h1,h2{margin:0;font-weight:650;letter-spacing:-.01em}
 .fd{width:12px;height:12px;border-radius:50%;background:var(--acc);display:block}.bd{width:8px;height:2px;border-radius:1px;background:var(--line);display:block}
 .fh{margin-top:0}.hn{text-align:center;font-size:.7rem;color:var(--mut);border-radius:8px 8px 0 0;line-height:20px}
 .les.now .rc{background:var(--sf)}
+.hl{width:5.8em;flex:none}.hl b{display:block;font-size:1.05rem;font-weight:600}.hl span{font-size:.75rem;color:var(--mut)}
+.hr div+div{margin-top:3px}.hr b{font-weight:600}.mu{color:var(--mut)}.wk{margin:18px 20px 6px;font-size:.8rem;color:var(--mut);font-weight:600}
+.hacts{display:flex;gap:8px;padding:6px 20px 8px}.hacts button{flex:1;padding:7px 0;font-size:.85rem;border:1px solid var(--line);border-radius:10px;color:var(--mut)}.hacts button.on{background:var(--accbg);border-color:transparent;color:var(--ink);font-weight:600}
+.hnote{padding:0 20px 4px;margin:0;color:var(--mut);font-size:.8rem}
