@@ -34,7 +34,7 @@ jobs:
         run: |
           git config user.name "schedule-bot"
           git config user.email "schedule-bot@users.noreply.github.com"
-          git add site/data/schedule.json
+          git add -A site/data
           git commit -m "Update schedule"
           git push
 
@@ -42,8 +42,8 @@ jobs:
         id: need
         run: |
           # Compare the live site's data with the repository's data: this also repairs a missed deploy.
-          live=$(curl -fsS "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/data/schedule.json?t=$(date +%s)" | sha256sum | cut -d' ' -f1 || true)
-          mine=$(sha256sum site/data/schedule.json | cut -d' ' -f1)
+          live=$(curl -fsS "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/data/index.json?t=$(date +%s)" | sha256sum | cut -d' ' -f1 || true)
+          mine=$(sha256sum site/data/index.json | cut -d' ' -f1)
           echo "live=$live"; echo "repo=$mine"
           if [ "${{ github.event_name }}" = "push" ] || [ "$live" != "$mine" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"

@@ -103,7 +103,9 @@
     }
     const nat = (a, b) => a.name.localeCompare(b.name, "ru", { numeric: true });
     // Rooms: an index built from every teacher's lesson (exchanges included); a cancelled lesson frees its room.
-    const rooms = [...new Set(Object.values(D.ROOMS || {}).map(clean).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
+    const curIds = (k, all) => (D.CUR && D.CUR[k] ? D.CUR[k] : Object.keys(all));
+    const allRooms = new Set(Object.values(D.ROOMS || {}).map(clean).filter(Boolean));
+    const rooms = [...new Set(curIds("r", D.ROOMS || {}).map(i => clean((D.ROOMS || {})[i])).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
     const rcache = new Map();
     function roomIndex(date) {
       if (rcache.has(+date)) return rcache.get(+date);
@@ -182,11 +184,27 @@
     }
     return {
       day, hasExchange, roomDay, rooms, freeDay, history,
-      exists: (kind, id) => kind === "c" ? !!D.CLASSES[id] : kind === "t" ? !!D.TEACHERS[id] : rooms.includes(id),
-      classes: Object.entries(D.CLASSES).map(([id, name]) => ({ id, name, course: (D.CLASS_COURSES || {})[id] || "" })).sort(nat),
-      teachers: Object.entries(D.TEACHERS).map(([id, n]) => ({ id, name: clean(n) })).sort(nat),
+      periodOf: date => dayInfo(date).period,
+      idByName: (kind, name) => {
+        const src = kind === "c" ? D.CLASSES : D.TEACHERS, n = clean(name);
+        return Object.keys(src).find(i => clean(src[i]) === n) || null;
+      },
+      exists: (kind, id) => kind === "c" ? !!D.CLASSES[id] : kind === "t" ? !!D.TEACHERS[id] : allRooms.has(id),
+      classes: curIds("c", D.CLASSES).filter(id => D.CLASSES[id]).map(id => ({ id, name: D.CLASSES[id], course: (D.CLASS_COURSES || {})[id] || "" })).sort(nat),
+      teachers: curIds("t", D.TEACHERS).filter(id => D.TEACHERS[id]).map(id => ({ id, name: clean(D.TEACHERS[id]) })).sort(nat),
       name: (kind, id) => kind === "c" ? D.CLASSES[id] : kind === "t" ? clean(D.TEACHERS[id]) : id,
     };
   }
-  root.ScheduleCore = { create, civil, fmt, addDays, dow, mondayOf, nowIn };
+  // Data comes as index.json (names, periods, ...) plus one file per period, loaded on demand.
+  function assemble(ix) {
+    const n = ix.names;
+    return { ...ix, CLASSES: n.c, TEACHERS: n.t, SUBJECTS: n.s, ROOMS: n.r, CLASSGROUPS: n.g, CLASS_COURSES: ix.courses, CUR: ix.current,
+      CLASS_SCHEDULE: {}, TEACH_SCHEDULE: {}, CLASS_EXCHANGE: {}, TEACH_EXCHANGE: {} };
+  }
+  function addChunk(D, pid, ch) {
+    D.CLASS_SCHEDULE[pid] = ch.cs || {}; D.TEACH_SCHEDULE[pid] = ch.ts || {};
+    for (const [src, dst] of [["cx", "CLASS_EXCHANGE"], ["tx", "TEACH_EXCHANGE"]])
+      for (const [e, dates] of Object.entries(ch[src] || {})) Object.assign(D[dst][e] = D[dst][e] || {}, dates);
+  }
+  root.ScheduleCore = { assemble, addChunk, create, civil, fmt, addDays, dow, mondayOf, nowIn };
 })(typeof self !== "undefined" ? self : globalThis);

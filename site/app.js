@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const TZ = "Europe/Minsk";            // college time zone (used for "today" and the lesson clock)
-  const DATA_URL = "data/schedule.json", BELLS_URL = "data/bells.json", ROOMS_URL = "data/rooms.json";
+  const INDEX_URL = "data/index.json", BELLS_URL = "data/bells.json", ROOMS_URL = "data/rooms.json";
   const C = ScheduleCore, app = document.getElementById("app");
   const DAYS = ["панядзелак", "аўторак", "серада", "чацвер", "пятніца", "субота", "нядзеля"];
   const DS = ["Пн", "Аў", "Ср", "Чц", "Пт", "Сб", "Нд"];
@@ -12,26 +12,47 @@
     set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
   let D = null, S = null, raw = "", roomCfg = {};
+  const loaded = new Set(), loading = new Map();   // period files already in D / in flight
   const st = { tab: store.get("tab", "c"), q: "", date: null };
   const today = () => C.nowIn(TZ).date;
-  const favs = () => store.get("fav", []);
+  // favourites are stored by NAME ("c:40", "t:Шимаковская СВ", "r:25"), because NIKA renumbers groups and teachers
+  const favs = () => store.get("fav2", []);
+  const favKey = (kind, id) => kind + ":" + S.name(kind, id);
+  const favId = key => { const i = key.indexOf(":"), k = key.slice(0, i), name = key.slice(i + 1); return [k, k === "r" ? name : S.idByName(k, name)]; };
 
   async function load() {
     try {
       const opt = u => fetch(u, { cache: "no-cache" }).catch(() => null);
-      const [res, bres, rres] = await Promise.all([fetch(DATA_URL, { cache: "no-cache" }), opt(BELLS_URL), opt(ROOMS_URL)]);
+      const [res, bres, rres] = await Promise.all([fetch(INDEX_URL, { cache: "no-cache" }), opt(BELLS_URL), opt(ROOMS_URL)]);
       if (!res.ok) throw new Error(res.status);
       const text = await res.text(), btext = bres && bres.ok ? await bres.text() : "{}", rtext = rres && rres.ok ? await rres.text() : "{}";
       if (text + btext + rtext === raw) return false;
       let bells = {}; try { bells = JSON.parse(btext); } catch {}
       try { roomCfg = JSON.parse(rtext); } catch { roomCfg = {}; }
-      histCache = new Map(); D = JSON.parse(text); raw = text + btext + rtext; S = C.create(D, bells); return true;
+      histCache = new Map(); loaded.clear(); loading.clear(); D = C.assemble(JSON.parse(text)); raw = text + btext + rtext; S = C.create(D, bells); return true;
     } catch (e) {
       if (!D) app.innerHTML = `<p class="msg">Не атрымалася загрузіць расклад.<br><br><button class="chip" data-a="retry">Паўтарыць</button></p>`;
       return false;
     }
   }
 
+  function loadChunk(pid) {
+    if (loaded.has(pid)) return Promise.resolve();
+    if (!loading.has(pid)) {
+      const ref = D;
+      loading.set(pid, fetch(`data/p/${pid}.json?v=${ref.PERIODS[pid].h}`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(ch => { if (ref === D) { C.addChunk(D, pid, ch); loaded.add(pid); } loading.delete(pid); })
+        .catch(e => { loading.delete(pid); throw e; }));
+    }
+    return loading.get(pid);
+  }
+  const periodsFor = dates => [...new Set(dates.map(d => S.periodOf(d)).filter(p => p && D.PERIODS[p]))];
+  function routeDates() {
+    const h = location.hash;
+    if (/^#\/([ctr]|f)\//.test(h)) { const mon = C.mondayOf(st.date || startDate()); return Array.from({ length: 7 }, (_, i) => C.addDays(mon, i)); }
+    if (/^#\/h\/[ct]\//.test(h)) { const out = []; for (let d = histFrom(); d <= today(); d = C.addDays(d, 1)) out.push(d); return out; }
+    return [];
+  }
   function startDate() {
     let d = today();
     while (C.dow(d) > D.WEEKDAYNUM) d = C.addDays(d, 1);
@@ -44,7 +65,6 @@
 
   /* ---------- home ---------- */
   function chip(kind, id, name, extra = "") {
-    const f = favs().includes(kind + ":" + id);
     return `<button class="chip${extra}" data-a="open" data-k="${kind}" data-id="${esc(id)}">${esc(name)}</button>`;
   }
   function roomGroups() {
@@ -73,11 +93,13 @@
     return courses.map(cr => `<div class="sec"><h2>${cr ? cr + " курс" : "Іншыя"}</h2><div class="chips">${items.filter(c => c.course === cr).map(c => chip("c", c.id, c.name)).join("")}</div></div>`).join("");
   }
   function home() {
-    const fv = favs().map(f => f.split(":")).filter(([k, id]) => S.exists(k, id));
+    const fv = favs().map(favId).filter(([k, id]) => id && S.exists(k, id));
+    const oldFavs = store.get("fav", null), notice = Array.isArray(oldFavs) && oldFavs.length && !store.get("fav_notice", false);
     app.innerHTML = `
       <header class="top"><div><h1>Расклад</h1><div class="sync">Абноўлена ${esc(D.EXPORT_DATE)} ${esc((D.EXPORT_TIME || "").slice(0, 5))}</div></div>
         <div class="btns"><button class="ico" data-a="tools" aria-label="Інструменты" title="Інструменты"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></button>
         <button class="ico" data-a="menu" aria-label="Выгляд" title="Выгляд"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button></div></header>
+      ${notice ? `<div class="notice" role="status"><p>Раней захаваныя групы і настаўнікі скінуліся, бо ў расклада змяніліся нумары. Пастаўце ☆ нанова.</p><button data-a="ndismiss">Зразумела</button></div>` : ""}
       ${fv.length ? `<section class="sec"><h2>Мой расклад</h2><div class="chips">${fv.map(([k, id]) => `<button class="chip fav" data-a="open" data-k="${k}" data-id="${esc(id)}">${esc(S.name(k, id))}<small>${k === "c" ? "група" : k === "t" ? "настаўнік" : "кабінет"}</small></button>`).join("")}</div></section>` : ""}
       <div class="seg" role="tablist"><button role="tab" aria-selected="${st.tab === "c"}" data-a="tab" data-t="c">Групы</button><button role="tab" aria-selected="${st.tab === "t"}" data-a="tab" data-t="t">Настаўнікі</button><button role="tab" aria-selected="${st.tab === "r"}" data-a="tab" data-t="r">Кабінеты</button></div>
       <input class="search" type="search" placeholder="${{ c: "Знайсці групу", t: "Знайсці настаўніка", r: "Знайсці кабінет" }[st.tab] || ""}" value="${esc(st.q)}" autocomplete="off">
@@ -134,7 +156,7 @@
     const d = st.date, mon = C.mondayOf(d), nw = C.nowIn(TZ), t0 = nw.date, r = get(d);
     nowMin = +d === +t0 ? nw.minutes : null;
     nowL = nowMin === null ? null : findNow(r.lessons, nowMin);
-    const fav = favs().includes(kind + ":" + id);
+    const fav = favs().includes(favKey(kind, id));
     const strip = Array.from({ length: D.WEEKDAYNUM }, (_, i) => {
       const x = C.addDays(mon, i);
       return `<button class="day${+x === +d ? " sel" : ""}${+x === +t0 ? " today" : ""}" data-a="goto" data-d="${+x}">${marks(get(x).marks)}<span>${DS[i]}</span><b>${x.getUTCDate()}</b></button>`;
@@ -328,8 +350,18 @@
   }
 
   /* ---------- routing & events ---------- */
+  let renderSeq = 0;
   function render() {
     if (!D) return;
+    const miss = periodsFor(routeDates()).filter(p => !loaded.has(p));
+    if (miss.length) {                       // timetable files are loaded on demand
+      const seq = ++renderSeq;
+      app.innerHTML = `<p class="msg">Загрузка…</p>`;
+      Promise.all(miss.map(loadChunk)).then(() => { if (seq === renderSeq) render(); })
+        .catch(() => { if (seq === renderSeq) app.innerHTML = `<p class="msg">Не атрымалася загрузіць даныя.<br><br><button class="chip" data-a="retry">Паўтарыць</button></p>`; });
+      return;
+    }
+    ++renderSeq;
     const m = location.hash.match(/^#\/([ctr])\/(.+)$/);
     const f = location.hash.match(/^#\/f\/(list|search)$/);
     const h = location.hash.match(/^#\/h(?:\/([ct])\/(\w+)(?:\/(\w+))?)?$/);
@@ -337,6 +369,10 @@
     else if (f) freePage(f[1]);
     else if (h) histPage(h[1], h[2], h[3]); else { st.date = null; home(); }
     if (!m && !f && !h) window.scrollTo(0, 0);
+    if (m || f) setTimeout(() => {           // warm up the neighbouring weeks so that paging is instant
+      const mon = C.mondayOf(st.date || startDate());
+      periodsFor([-7, 7].map(n => C.addDays(mon, n))).forEach(p => loadChunk(p).catch(() => {}));
+    }, 400);
   }
   addEventListener("hashchange", render);
   app.addEventListener("input", e => {
@@ -361,6 +397,7 @@
       const h = location.hash.match(/^#\/h\/([ct])\/(\w+)\/(\w+)$/);
       if (h) copyText(histText(h[1], h[2], h[3])).then(ok => { hs.copied = ok ? "ok" : "fail"; render(); setTimeout(() => { hs.copied = null; render(); }, 1600); });
     }
+    else if (a === "ndismiss") { store.set("fav_notice", true); try { localStorage.removeItem("fav"); } catch {} home(); }
     else if (a === "menu") openMenu();
     else if (a === "tools") openTools();
     else if (a === "open") { st.date = null; location.hash = `#/${b.dataset.k}/${encodeURIComponent(b.dataset.id)}`; }
@@ -370,8 +407,8 @@
     else if (a === "week") { st.date = C.addDays(st.date, +b.dataset.n); if (C.dow(st.date) > D.WEEKDAYNUM) st.date = C.addDays(st.date, -1); render(); }
     else if (a === "today") { st.date = startDate(); render(); }
     else if (a === "fav") {
-      const key = b.dataset.k + ":" + b.dataset.id, f = favs();
-      store.set("fav", f.includes(key) ? f.filter(x => x !== key) : [...f, key]); render();
+      const key = favKey(b.dataset.k, b.dataset.id), f = favs();
+      store.set("fav2", f.includes(key) ? f.filter(x => x !== key) : [...f, key]); render();
     }
   });
   let sx = 0, sy = 0;

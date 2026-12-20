@@ -84,3 +84,4 @@ h1,h2{margin:0;font-weight:650;letter-spacing:-.01em}
 .hr div+div{margin-top:3px}.hr b{font-weight:600}.mu{color:var(--mut)}.wk{margin:18px 20px 6px;font-size:.8rem;color:var(--mut);font-weight:600}
 .hacts{display:flex;gap:8px;padding:6px 20px 8px}.hacts button{flex:1;padding:7px 0;font-size:.85rem;border:1px solid var(--line);border-radius:10px;color:var(--mut)}.hacts button.on{background:var(--accbg);border-color:transparent;color:var(--ink);font-weight:600}
 .hnote{padding:0 20px 4px;margin:0;color:var(--mut);font-size:.8rem}
+.notice{margin:8px 20px 0;padding:12px 14px;border-radius:12px;background:var(--accbg);font-size:.9rem;display:flex;gap:12px;align-items:center}.notice p{margin:0;flex:1}.notice button{font-weight:600;color:var(--acc);white-space:nowrap}
