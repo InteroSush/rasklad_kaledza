@@ -37,7 +37,7 @@
     }
     function dayInfo(date) {
       const ds = fmt(date), h = (D.HOLIDAY_TRANSFER || {})[ds];
-      const i = { ds, daynum: dow(date), period: getPeriod(date), weekNum: weekNum(mondayOf(date)), vacation: false };
+      const i = { ds, daynum: dow(date), wd: dow(date), period: getPeriod(date), weekNum: weekNum(mondayOf(date)), vacation: false };
       if (h && h.type === "vacation") i.vacation = true;
       if (h && h.type === "transfer") { i.daynum = h.daynum; if (h.weeknum) i.weekNum = h.weeknum; i.period = h.period; }
       i.off = i.daynum > D.WEEKDAYNUM;
@@ -77,8 +77,8 @@
       const exam = L.entries.some(x => x.exam);
       L.tone = L.cancelled ? "purple" : exam ? "orange" : L.exchange ? "yellow" : "ink";
       L.empty = !L.entries.length && !L.cancelled;
-      const official = D.LESSON_TIMES_BY_DAY && D.LESSON_TIMES_BY_DAY[info.daynum], custom = (bells.times || {})[info.daynum];
-      const t = (official && official[n]) || (custom ? custom[n] : D.LESSON_TIMES[n]) || [];
+      const official = D.LESSON_TIMES_BY_DAY && D.LESSON_TIMES_BY_DAY[info.wd], custom = (bells.times || {})[info.wd];
+      const t = (official && official[n]) || (custom && custom[n]) || D.LESSON_TIMES[n] || [];
       L.start = t[0] || ""; L.end = t[1] || "";
       return L;
     }
@@ -95,7 +95,7 @@
       if (used.length) out.lessons = all.slice(all.indexOf(used[0]), all.indexOf(used[used.length - 1]) + 1);
       for (const x of bells.extras || []) {   // e.g. information hour between two lessons
         const L = out.lessons;
-        if (x.day !== info.daynum || !L.length || !(L[0].n <= x.after && L[L.length - 1].n >= x.after + 1)) continue;
+        if (x.day !== info.wd || !L.length || !(L[0].n <= x.after && L[L.length - 1].n >= x.after + 1)) continue;
         L.splice(L.findIndex(q => q.n === x.after) + 1, 0, { info: true, text: x.text, start: x.start, end: x.end, empty: false, entries: [], was: [], tone: "ink" });
       }
       out.marks = { exam: out.lessons.some(l => l.tone === "orange") };
@@ -128,10 +128,10 @@
       const info = dayInfo(date), out = { ...info, date, lessons: [], marks: {} };
       if (info.vacation || info.off || !info.period) return out;
       const m = roomIndex(date).get(name) || {};
-      const official = D.LESSON_TIMES_BY_DAY && D.LESSON_TIMES_BY_DAY[info.daynum], custom = (bells.times || {})[info.daynum];
+      const official = D.LESSON_TIMES_BY_DAY && D.LESSON_TIMES_BY_DAY[info.wd], custom = (bells.times || {})[info.wd];
       for (let n = D.FIRSTLESSONNUM || 1; n <= D.LESSONSINDAY; n++) {
-        if (custom && !custom[n] && !(official && official[n])) continue;   // no such lesson slot on this weekday
-        const t = (official && official[n]) || (custom ? custom[n] : D.LESSON_TIMES[n]) || [];
+        if (custom && info.daynum === info.wd && !custom[n] && !(official && official[n])) continue;   // no such lesson slot on this weekday
+        const t = (official && official[n]) || (custom && custom[n]) || D.LESSON_TIMES[n] || [];
         const items = m[n] || [];
         out.lessons.push({ n, start: t[0] || "", end: t[1] || "", items, free: !items.length, empty: !items.length, cancelled: false,
           tone: items.some(i => i.tone === "orange") ? "orange" : items.some(i => i.tone === "yellow") ? "yellow" : "ink" });
@@ -140,10 +140,10 @@
       return out;
     }
     function slotsFor(info) {
-      const official = D.LESSON_TIMES_BY_DAY && D.LESSON_TIMES_BY_DAY[info.daynum], custom = (bells.times || {})[info.daynum], out = [];
+      const official = D.LESSON_TIMES_BY_DAY && D.LESSON_TIMES_BY_DAY[info.wd], custom = (bells.times || {})[info.wd], out = [];
       for (let n = D.FIRSTLESSONNUM || 1; n <= D.LESSONSINDAY; n++) {
-        if (custom && !custom[n] && !(official && official[n])) continue;
-        const t = (official && official[n]) || (custom ? custom[n] : D.LESSON_TIMES[n]) || [];
+        if (custom && info.daynum === info.wd && !custom[n] && !(official && official[n])) continue;
+        const t = (official && official[n]) || (custom && custom[n]) || D.LESSON_TIMES[n] || [];
         out.push({ n, start: t[0] || "", end: t[1] || "" });
       }
       return out;
